@@ -249,6 +249,71 @@ export function checkReagentExpiry(): CrossFlowCheck[] {
 }
 
 /**
+ * 6a. 已确认空白实验缺少与实际使用器皿对应的清洗凭据
+ * 已确认的空白实验必须写出器皿号、清洗凭据编号和交付编号；
+ * 清洗记录被撤回、器皿号不一致或交付已被其他实验使用时，视为依据失效。
+ */
+export function checkBlankVesselEvidence(): CrossFlowCheck[] {
+  const checks: CrossFlowCheck[] = []
+  const blanks = listRows('blank').filter((r) => r.status === '已确认')
+
+  for (const b of blanks) {
+    const vesselNo = String(b['使用器皿号'] ?? '')
+    const cleanNo = String(b['清洗凭据编号'] ?? '')
+    const deliveryNo = String(b['交付编号'] ?? '')
+    const blankNo = String(b['空白编号'] ?? b.id)
+
+    if (!vesselNo || !cleanNo || !deliveryNo) {
+      checks.push({
+        id: `blank-evidence-missing-${b.id}`,
+        triggerModule: 'blank',
+        targetModule: 'delivery',
+        type: '关联缺失',
+        summary: `空白实验 ${blankNo} 缺少实际使用器皿或清洗凭据`,
+        detail: `已确认空白实验 ${blankNo} 没有完整的器皿号、清洗凭据编号或交付编号，无法回查清洗交付依据。`,
+        ok: false,
+        triggerRowId: Number(b.id),
+        affectedRowIds: [],
+      })
+      continue
+    }
+
+    const clean = listRows('clean').find((row) => String(row['登记编号'] ?? '') === cleanNo)
+    const delivery = listRows('delivery').find((row) => String(row['交付编号'] ?? '') === deliveryNo)
+    const problems: string[] = []
+    if (!clean) {
+      problems.push(`清洗凭据 ${cleanNo} 不存在`)
+    } else {
+      if (String(clean['器皿号'] ?? '') !== vesselNo) {
+        problems.push(`清洗凭据 ${cleanNo} 属于器皿 ${clean['器皿号']}，与实际使用 ${vesselNo} 不一致`)
+      }
+      if (clean.status !== '已确认') {
+        problems.push(`清洗凭据 ${cleanNo} 状态为「${clean.status}」`)
+      }
+    }
+    if (!delivery) {
+      problems.push(`交付 ${deliveryNo} 不存在`)
+    } else if (String(delivery['器皿号'] ?? '') !== vesselNo) {
+      problems.push(`交付 ${deliveryNo} 对应器皿 ${delivery['器皿号']}，与实际使用 ${vesselNo} 不一致`)
+    }
+    if (problems.length === 0) continue
+
+    checks.push({
+      id: `blank-evidence-${b.id}`,
+      triggerModule: 'blank',
+      targetModule: 'delivery',
+      type: '异常触发',
+      summary: `空白实验 ${blankNo} 的清洗交付依据失效`,
+      detail: `空白实验 ${blankNo}（实际使用 ${vesselNo}）的清洗交付依据存在问题：${problems.join('；')}。旧经办人的清洗事实保留供回查，但不能作为新的办理依据。`,
+      ok: false,
+      triggerRowId: Number(b.id),
+      affectedRowIds: delivery ? [Number(delivery.id)] : [],
+    })
+  }
+  return checks
+}
+
+/**
  * 6. 空白实验空白值超标影响同批次分析记录
  * blank 空白值 > 0.01 时影响同检测指标的 analysis 记录
  */
@@ -426,6 +491,7 @@ export function runAllChecks(): CrossFlowResult {
     ...checkQcDeviation(),
     ...checkParallelDeviation(),
     ...checkReagentExpiry(),
+    ...checkBlankVesselEvidence(),
     ...checkBlankExceedance(),
     ...checkSolutionExpiry(),
     ...checkRoomAbnormal(),
@@ -502,6 +568,7 @@ function runSpecificChecks(modules: string[]): CrossFlowResult {
   if (modules.includes('parallel')) allChecks.push(...checkParallelDeviation())
   if (modules.includes('reagent')) allChecks.push(...checkReagentExpiry())
   if (modules.includes('blank')) allChecks.push(...checkBlankExceedance())
+  if (modules.includes('blank')) allChecks.push(...checkBlankVesselEvidence())
   if (modules.includes('solution')) allChecks.push(...checkSolutionExpiry())
   if (modules.includes('room')) allChecks.push(...checkRoomAbnormal())
   if (modules.includes('instrument')) allChecks.push(...checkInstrumentCalibration())

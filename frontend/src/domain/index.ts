@@ -16,6 +16,7 @@ import * as solution from './solution'
 import * as archive from './archive'
 import * as trace from './trace'
 import * as handover from './handover'
+import * as delivery from './delivery'
 
 const DOMAINS = {
   sample,
@@ -36,6 +37,7 @@ const DOMAINS = {
   archive,
   trace,
   handover,
+  delivery,
 }
 
 export function domainFor(key: string) {

@@ -19,6 +19,10 @@ export type ModuleMeta = {
   actionTargets: Record<string, string>
   hold?: { action: string; source: string; match_field: string; source_status: string; message: string } | null
   metrics: string[]
+  /** 三张指标卡分别统计的状态；未给时按「全部、第二个状态、已确认」推断。 */
+  metricStates?: [string, string, string]
+  /** 工作台是否展示「按已交付器皿核对清洗凭据」的办理入口。 */
+  vesselGate?: boolean
 }
 
 export type PageResult = {

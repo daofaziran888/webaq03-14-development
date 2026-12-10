@@ -4,10 +4,10 @@ export const MODULE = 'blank'
 export const ENTITY = '空白实验'
 export const NAME = '空白实验'
 export const OPERATION_TERM = "记录空白"
-export const FIELDS = ["空白编号", "检测指标", "空白值", "登记编号", "负责人", "生效版本", "附注"]
+export const FIELDS = ["空白编号", "检测指标", "空白值", "登记编号", "负责人", "生效版本", "附注", "办理组", "预留器皿号", "使用器皿号", "清洗凭据编号", "交付编号", "核验说明"]
 export const REQUIRED_FIELDS = ["空白编号", "检测指标", "空白值"]
 export const STATUS_ORDER = ["草稿", "待确认", "已确认", "已撤回"]
-export const ACTION_RULES: Record<string, string> = {"记录空白": "已确认", "提交确认": "待确认", "撤回记录": "已撤回"}
+export const ACTION_RULES: Record<string, string> = {"记录空白": "待确认", "按已交付器皿核对": "已确认", "提交确认": "待确认", "撤回记录": "已撤回"}
 
 export function validate(values: Record<string, string>): string[] {
   return REQUIRED_FIELDS.filter((field) => !values[field]?.trim())

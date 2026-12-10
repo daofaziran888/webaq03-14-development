@@ -47,7 +47,17 @@
       </thead>
       <tbody>
         <tr v-for="row in rows" :key="String(row.id)" :data-testid="`row-${row.id}`" :data-status="String(row.status)">
-          <td v-for="column in meta.fields" :key="column">{{ row[column] ?? '—' }}</td>
+          <td v-for="column in meta.fields" :key="column">
+            <RouterLink
+              v-if="meta.key === 'delivery' && column === '器皿号'"
+              class="link"
+              :to="`/delivery/${vesselKeyOf(row)}`"
+              :data-testid="`vessel-link-${row.id}`"
+            >
+              {{ row[column] ?? '—' }}
+            </RouterLink>
+            <span v-else>{{ row[column] ?? '—' }}</span>
+          </td>
           <td>{{ row.status }}</td>
           <td class="row-actions">
             <button
@@ -60,6 +70,7 @@
             >
               {{ action }}
             </button>
+
           </td>
         </tr>
         <tr v-if="!rows.length">
@@ -85,6 +96,13 @@
         </div>
       </form>
     </div>
+
+    <VesselGate
+      v-if="vesselBlankId !== null"
+      :blank-id="vesselBlankId"
+      @close="closeVesselGate"
+      @done="reload"
+    />
 
     <footer class="page-foot">
       <span>共 {{ total }} 条{{ meta.name }}记录</span>
@@ -174,6 +192,7 @@
 
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 
 import {
   createEntry,
@@ -182,7 +201,12 @@ import {
   moduleMeta,
   runAction as applyAction,
 } from '@/api/local-service'
+import {
+  submitClaimDelivery,
+  submitCloseDelivery,
+} from '@/api/vessel-service'
 import type { EntryRow } from '@/data/types'
+import VesselGate from '@/views/VesselGate.vue'
 import {
   type CrossFlowAction,
   type CrossFlowResult,
@@ -192,6 +216,8 @@ import {
 } from '@/domain/cross-module'
 
 const props = defineProps<{ moduleKey: string }>()
+const route = useRoute()
+const router = useRouter()
 const meta = moduleMeta(props.moduleKey)
 const rows = ref<EntryRow[]>([])
 const total = ref(0)
@@ -199,15 +225,21 @@ const errorMessage = ref('')
 const filters = ref<Record<string, string>>({})
 const filterFields = meta.fields.slice(0, 3)
 const showCreate = ref(false)
+const vesselBlankId = ref<number | null>(null)
 const creating = ref(false)
 const createValues = ref<Record<string, string>>({})
+const metricStates: [string, string, string] = meta.metricStates ?? [
+  '',
+  meta.statuses[1],
+  meta.statuses.includes('已确认') ? '已确认' : meta.statuses[meta.statuses.length - 1],
+]
 const stats = computed(() => [
-  { label: meta.metrics[0], value: total.value },
-  { label: meta.metrics[1], value: rows.value.filter((row) => row.status === meta.statuses[1]).length },
   {
-    label: meta.metrics[2],
-    value: rows.value.filter((row) => row.status === (meta.statuses.includes('已确认') ? '已确认' : meta.statuses[meta.statuses.length - 1])).length,
+    label: meta.metrics[0],
+    value: metricStates[0] ? rows.value.filter((row) => row.status === metricStates[0]).length : total.value,
   },
+  { label: meta.metrics[1], value: rows.value.filter((row) => row.status === metricStates[1]).length },
+  { label: meta.metrics[2], value: rows.value.filter((row) => row.status === metricStates[2]).length },
 ])
 const statusSummary = computed(() =>
   meta.statuses.map((status) => ({
@@ -277,8 +309,43 @@ async function submitCreate() {
   }
 }
 
+function vesselKeyOf(row: EntryRow): string {
+  return String(row['器皿号'] ?? row.id)
+}
+
+function openVesselGate(row: EntryRow) {
+  errorMessage.value = ''
+  vesselBlankId.value = Number(row.id)
+}
+
+function closeVesselGate() {
+  vesselBlankId.value = null
+  void reload()
+}
+
 async function runAction(action: string, row: EntryRow) {
   errorMessage.value = ''
+  // 空白实验的确认必须从器皿办理入口进入，避免直接流转成「已确认」。
+  if (meta.key === 'blank' && ['按已交付器皿核对', '提交确认'].includes(action)) {
+    openVesselGate(row)
+    return
+  }
+  if (meta.key === 'delivery') {
+    const deliveryNo = String(row['交付编号'] ?? '')
+    if (action === '登记清洗') {
+      router.push(`/delivery/${vesselKeyOf(row)}`)
+      return
+    }
+    const result =
+      action === '领取交付'
+        ? submitClaimDelivery(deliveryNo)
+        : action === '关闭交付'
+          ? submitCloseDelivery(deliveryNo)
+          : { ok: false, message: `交付没有登记「${action}」这个动作` }
+    if (!result.ok) errorMessage.value = result.message
+    await reload()
+    return
+  }
   try {
     const result = await applyAction(meta.key, Number(row.id), action)
     if (!result.ok) throw new Error(result.message)
@@ -302,5 +369,16 @@ async function reload() {
   }
 }
 
-onMounted(reload)
+/** 从交付详情带过来的 focus=空白编号：进入后直接打开该条待办的器皿入口。 */
+function focusBlankFromQuery() {
+  const focus = String(route.query.focus ?? '')
+  if (!focus || meta.key !== 'blank') return
+  const row = rows.value.find((item) => String(item['空白编号'] ?? '') === focus)
+  if (row) openVesselGate(row)
+}
+
+onMounted(async () => {
+  await reload()
+  focusBlankFromQuery()
+})
 </script>
